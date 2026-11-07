@@ -145,11 +145,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { installedProviders } = useProviders();
   const activeProvidersCount = installedProviders.filter((p) => p.isEnabled).length;
 
-  const navLinks: { href: string; label: string; badge?: number }[] = [
+  const navLinks: { href: string; label: string; badge?: number; isNew?: boolean }[] = [
     { href: '/', label: 'Home' },
     { href: '/movies', label: 'Movies' },
     { href: '/tv', label: 'TV Shows' },
-    { href: '/anime', label: 'Anime' },
+    { href: '/anime', label: 'Anime', isNew: true },
   ];
 
   return (
@@ -174,6 +174,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className={`nav-link${isActive ? ' nav-link-active' : ''}`}
                 >
                   {link.label}
+                  {link.isNew && <span className="navbar-new-tag">NEW</span>}
                   {link.badge !== undefined && (
                     <span className="navbar-extensions-badge">{link.badge}</span>
                   )}

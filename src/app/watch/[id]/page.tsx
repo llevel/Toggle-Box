@@ -7,6 +7,7 @@ import { getFullMediaDetails } from '@/services/tmdb';
 import type { FullMediaDetail, EpisodeItem } from '@/types/media';
 import { useProviders } from '@/context/ProviderContext';
 import type { ProviderVideoSource, ProviderEpisode } from '@/types/provider';
+import { verifyStreamPackets } from '@/services/streamVerifier';
 import {
   ChevronLeftIcon,
   PlayIcon,
@@ -85,6 +86,14 @@ export default function WatchPlayerPage({ params }: { params: Promise<{ id: stri
   const [selectedSource, setSelectedSource] = useState<ProviderVideoSource | null>(null);
   const [providerEpisodes, setProviderEpisodes] = useState<ProviderEpisode[]>([]);
   const [statusMessage, setStatusMessage] = useState<string>('');
+
+  // Data packets receiving & verification states
+  const [packetStatus, setPacketStatus] = useState<
+    'idle' | 'testing' | 'receiving' | 'verified' | 'retrying'
+  >('idle');
+  const [packetBytes, setPacketBytes] = useState<number>(0);
+  const [packetRate, setPacketRate] = useState<string>('0 KB/s');
+  const [packetError, setPacketError] = useState<string>('');
 
   // Video playback state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -174,6 +183,10 @@ export default function WatchPlayerPage({ params }: { params: Promise<{ id: stri
     setScanProgress(5);
     setFinishedProviderIds(new Set());
     setWinnerProviderId('');
+    setPacketStatus('idle');
+    setPacketBytes(0);
+    setPacketRate('0 KB/s');
+    setPacketError('');
     setScanStep(`Checking ${scanProviders.length} sources in parallel...`);
 
     const total = scanProviders.length;
@@ -186,42 +199,148 @@ export default function WatchPlayerPage({ params }: { params: Promise<{ id: stri
       (providerId, _idx, _total) => {
         if (!isMounted) return;
         finishedCount++;
-        const pct = Math.min(90, Math.round((finishedCount / total) * 90));
+        const pct = Math.min(85, Math.round((finishedCount / total) * 85));
         setScanProgress(pct);
         setFinishedProviderIds((prev) => new Set([...prev, providerId]));
       },
       detail.genres ?? []
     )
-      .then((winner) => {
+      .then(async (winner) => {
         if (!isMounted) return;
         if (winner && winner.sources.length > 0) {
-          setScanProgress(100);
           const prov = scanProviders.find((e) => e.id === winner.providerId);
-          setScanStep(`Found on ${prov?.name || winner.providerId}!`);
-          setWinnerProviderId(winner.providerId);
+          const provName = prov?.name || winner.providerId;
 
-          if (winner.episodes && winner.episodes.length > 0) {
-            setProviderEpisodes(winner.episodes);
-          }
-          setSources(winner.sources);
-          setSelectedSource(winner.sources[0]);
-          setSelectedProviderId(winner.providerId);
-          setStatusMessage('');
+          setScanStep(`Found source on ${provName}. Receiving data packets...`);
+          setPacketStatus('receiving');
+          setPacketError('');
 
-          // Brief flash so the user sees success
-          setTimeout(() => {
-            if (isMounted) {
-              setIsAutoScanning(false);
-              setIsResolvingStream(false);
+          // Verify data packets on winner sources
+          let validSource: ProviderVideoSource | null = null;
+          let packetInfo = null;
+
+          for (let i = 0; i < winner.sources.length; i++) {
+            const candidate = winner.sources[i];
+            if (i > 0) {
+              setScanStep(`Mirror 1 dropped packets. Probing mirror ${i + 1}...`);
             }
-          }, 500);
+            const check = await verifyStreamPackets(candidate, (prog) => {
+              if (!isMounted) return;
+              setPacketBytes(prog.bytesReceived);
+              setPacketRate(prog.rateStr);
+              if (prog.stage === 'receiving') {
+                setPacketStatus('receiving');
+              }
+            });
+
+            if (check.ok) {
+              validSource = candidate;
+              packetInfo = check;
+              break;
+            }
+          }
+
+          if (validSource && packetInfo) {
+            setPacketStatus('verified');
+            setPacketBytes(packetInfo.bytesReceived);
+            setScanProgress(100);
+            setWinnerProviderId(winner.providerId);
+            setScanStep(
+              `Data packets confirmed (${(packetInfo.bytesReceived / 1024).toFixed(0)} KB)! Starting stream...`
+            );
+
+            if (winner.episodes && winner.episodes.length > 0) {
+              setProviderEpisodes(winner.episodes);
+            }
+            setSources(winner.sources);
+            setSelectedSource(validSource);
+            setSelectedProviderId(winner.providerId);
+            setStatusMessage('');
+
+            setTimeout(() => {
+              if (isMounted) {
+                setIsAutoScanning(false);
+                setIsResolvingStream(false);
+              }
+            }, 600);
+            return;
+          }
+
+          // If winner's sources failed packet test (broken stream on winner provider):
+          setPacketStatus('retrying');
+          setPacketError(`${provName} packets failed (broken stream)`);
+          setScanStep(`${provName} stream broken. Re-routing to backup providers...`);
+          setFinishedProviderIds((prev) => new Set([...prev, winner.providerId]));
+
+          // Test remaining enabled providers sequentially
+          const backupProviders = scanProviders.filter((p) => p.id !== winner.providerId);
+          for (const bp of backupProviders) {
+            if (!isMounted) return;
+            setScanStep(`Connecting to backup provider: ${bp.name}...`);
+            try {
+              const res = await resolveProviderStream(
+                bp.id,
+                detail.title,
+                detail.type,
+                selectedEpisode
+              );
+              setFinishedProviderIds((prev) => new Set([...prev, bp.id]));
+              if (res.sources && res.sources.length > 0) {
+                for (const candidate of res.sources) {
+                  setScanStep(`Receiving data packets from ${bp.name}...`);
+                  const check = await verifyStreamPackets(candidate, (prog) => {
+                    if (!isMounted) return;
+                    setPacketBytes(prog.bytesReceived);
+                    setPacketRate(prog.rateStr);
+                    setPacketStatus('receiving');
+                  });
+
+                  if (check.ok) {
+                    setPacketStatus('verified');
+                    setPacketBytes(check.bytesReceived);
+                    setScanProgress(100);
+                    setWinnerProviderId(bp.id);
+                    setScanStep(`Data packets verified on ${bp.name}! Starting stream...`);
+
+                    if (res.episodes && res.episodes.length > 0) {
+                      setProviderEpisodes(res.episodes);
+                    }
+                    setSources(res.sources);
+                    setSelectedSource(candidate);
+                    setSelectedProviderId(bp.id);
+                    setStatusMessage('');
+
+                    setTimeout(() => {
+                      if (isMounted) {
+                        setIsAutoScanning(false);
+                        setIsResolvingStream(false);
+                      }
+                    }, 600);
+                    return;
+                  }
+                }
+              }
+            } catch {
+              // continue to next backup provider
+            }
+          }
+
+          // If all providers failed packet test:
+          setPacketStatus('retrying');
+          setPacketError('All stream sources dropped packets (unresponsive hosts)');
+          setScanProgress(100);
+          setScanStep('No working stream found across active providers.');
+          setSources([]);
+          setSelectedSource(null);
+          setStatusMessage(
+            `All streams for "${detail.title}" failed data packet test. Please install more extensions.`
+          );
+          setIsAutoScanning(false);
+          setIsResolvingStream(false);
         } else {
+          setPacketStatus('idle');
           setScanProgress(100);
           setScanStep('No working source found.');
-          // NOTE: Do NOT set selectedProviderId here — doing so triggers the
-          // manual-switch useEffect (which watches selectedProviderId), which
-          // would set isResolvingStream=true and hide the warning banner.
-          // The user selects an extension manually via the banner's action pills.
           setSources([]);
           setSelectedSource(null);
           setStatusMessage(
@@ -233,6 +352,8 @@ export default function WatchPlayerPage({ params }: { params: Promise<{ id: stri
       })
       .catch(() => {
         if (!isMounted) return;
+        setPacketStatus('retrying');
+        setPacketError('Connection error during provider scan');
         setScanProgress(100);
         setScanStep('Scan failed.');
         setIsAutoScanning(false);
@@ -244,7 +365,7 @@ export default function WatchPlayerPage({ params }: { params: Promise<{ id: stri
     };
   }, [detail, enabledExtensions, selectedEpisode, resolveAllProviders, scanProviders, mediaId]);
 
-  // When user manually switches extension, re-resolve (not auto-scan)
+  // When user manually switches extension, re-resolve with packet verification
   useEffect(() => {
     if (!selectedProviderId || !detail || isAutoScanning) return;
 
@@ -255,13 +376,27 @@ export default function WatchPlayerPage({ params }: { params: Promise<{ id: stri
     setStatusMessage(`Switching to ${providerName}...`);
 
     resolveProviderStream(selectedProviderId, detail.title, detail.type, selectedEpisode)
-      .then((result) => {
+      .then(async (result) => {
         if (!isMounted) return;
         if (result.episodes && result.episodes.length > 0) setProviderEpisodes(result.episodes);
         if (result.sources && result.sources.length > 0) {
-          setSources(result.sources);
-          setSelectedSource(result.sources[0]);
-          setStatusMessage('');
+          setStatusMessage(`Receiving data packets from ${providerName}...`);
+          let workingSource: ProviderVideoSource | null = null;
+          for (const s of result.sources) {
+            const check = await verifyStreamPackets(s);
+            if (check.ok) {
+              workingSource = s;
+              break;
+            }
+          }
+
+          if (workingSource) {
+            setSources(result.sources);
+            setSelectedSource(workingSource);
+            setStatusMessage('');
+          } else {
+            setStatusMessage(`Stream on ${providerName} is broken (0 packets received).`);
+          }
         } else {
           setSources([]);
           setSelectedSource(null);
@@ -279,8 +414,10 @@ export default function WatchPlayerPage({ params }: { params: Promise<{ id: stri
         if (isMounted) setIsResolvingStream(false);
       });
 
-    return () => { isMounted = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      isMounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProviderId]);
 
   // 5. Attach video stream via HLS
@@ -704,6 +841,68 @@ export default function WatchPlayerPage({ params }: { params: Promise<{ id: stri
                     </div>
                   );
                 })}
+              </div>
+
+              {/* GTA 5 Data Packets Telemetry */}
+              <div className="gta-packet-telemetry">
+                <div className="gta-packet-row">
+                  <span className="gta-packet-label">
+                    <span className={`gta-packet-indicator ${packetStatus}`} />
+                    {packetStatus === 'verified' && (
+                      <>
+                        <span className="gta-packet-tag-ok">PACKETS VERIFIED</span>
+                        &nbsp;·&nbsp;
+                        <span>{(packetBytes / 1024).toFixed(0)} KB RECEIVED</span>
+                      </>
+                    )}
+                    {packetStatus === 'receiving' && (
+                      <>
+                        <span className="gta-packet-tag-live">RECEIVING PACKETS</span>
+                        &nbsp;·&nbsp;
+                        <span>{(packetBytes / 1024).toFixed(0)} KB BUFFERED</span>
+                      </>
+                    )}
+                    {packetStatus === 'testing' && 'PROBING SATELLITE DATA FEED...'}
+                    {packetStatus === 'retrying' && (
+                      <span className="gta-packet-tag-fail">
+                        ⚠ {packetError || 'PACKET LOSS DETECTED'} · SWITCHING MIRROR
+                      </span>
+                    )}
+                    {packetStatus === 'idle' && 'READY TO RECEIVE STREAM PACKETS...'}
+                  </span>
+
+                  <span className="gta-packet-rate">
+                    {packetStatus === 'verified' ? (
+                      <strong className="gta-rate-ok">✓ 100% HEALTHY</strong>
+                    ) : packetStatus === 'receiving' ? (
+                      <strong className="gta-rate-active">{packetRate}</strong>
+                    ) : (
+                      'TEA+ SATELLITE'
+                    )}
+                  </span>
+                </div>
+
+                {/* 8-Cell GTA HUD Segmented Packet Gauge */}
+                <div className="gta-packet-cells">
+                  {[0, 1, 2, 3, 4, 5, 6, 7].map((cellIdx) => {
+                    const isFilled = packetBytes >= (cellIdx + 1) * 32 * 1024;
+                    return (
+                      <div
+                        key={cellIdx}
+                        className={`gta-packet-cell ${
+                          packetStatus === 'verified'
+                            ? 'verified'
+                            : isFilled
+                            ? 'active'
+                            : packetStatus === 'retrying'
+                            ? 'failed'
+                            : ''
+                        }`}
+                        title={`Packet Buffer Chunk ${cellIdx + 1}`}
+                      />
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>

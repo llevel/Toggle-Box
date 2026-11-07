@@ -19,7 +19,7 @@ interface HeroCarouselProps {
   autoPlayInterval?: number;
 }
 
-export const HeroCarousel: React.FC<HeroCarouselProps> = ({
+const HeroCarouselInner: React.FC<HeroCarouselProps> = ({
   items,
   badgePrefix = 'Featured',
   autoPlayInterval = 6000,
@@ -45,7 +45,18 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
     setActiveIndex(idx);
   };
 
-  // Auto-play timer with pause on hover
+  // Preload next slide image for zero-flicker transitions
+  useEffect(() => {
+    if (count <= 1) return;
+    const nextIdx = (activeIndex + 1) % count;
+    const nextItem = items[nextIdx];
+    if (nextItem?.backdropUrl && typeof window !== 'undefined') {
+      const img = new window.Image();
+      img.src = nextItem.backdropUrl;
+    }
+  }, [activeIndex, count, items]);
+
+  // Auto-play timer with pause on hover (stabilized dependencies)
   useEffect(() => {
     if (count <= 1 || isPaused) return;
 
@@ -56,7 +67,7 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [count, isPaused, autoPlayInterval, handleNext, activeIndex]);
+  }, [count, isPaused, autoPlayInterval, handleNext]);
 
   if (!currentItem) return null;
 
@@ -217,3 +228,5 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
     </section>
   );
 };
+
+export const HeroCarousel = React.memo(HeroCarouselInner);

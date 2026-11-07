@@ -148,7 +148,12 @@ function formatTmdbItem(
   };
 }
 
-// Fetch helper with error tolerance
+// High-performance client-side memory cache with TTL & in-flight promise de-duplication
+const TMDB_CACHE = new Map<string, { data: any; expiry: number }>();
+const IN_FLIGHT_REQUESTS = new Map<string, Promise<any>>();
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes client-side TTL
+
+// Fetch helper with caching, in-flight deduplication and error tolerance
 async function fetchTmdb(endpoint: string, params: Record<string, string> = {}) {
   const activeKey =
     TMDB_API_KEY ||
@@ -161,19 +166,50 @@ async function fetchTmdb(endpoint: string, params: Record<string, string> = {}) 
       'TMDB_API_KEY is not set. Create a .env.local file (copy .env.example) and add your TMDB API key.',
     );
   }
+
+  // Generate deterministic cache key
+  const paramKey = Object.entries(params)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${v}`)
+    .join('&');
+  const cacheKey = `${endpoint}?${paramKey}`;
+
+  // 1. Return fresh in-memory cached data if available (instant 0ms response)
+  const cached = TMDB_CACHE.get(cacheKey);
+  const now = Date.now();
+  if (cached && cached.expiry > now) {
+    return cached.data;
+  }
+
+  // 2. Reuse in-flight promise if an identical request is currently active
+  if (IN_FLIGHT_REQUESTS.has(cacheKey)) {
+    return IN_FLIGHT_REQUESTS.get(cacheKey);
+  }
+
   const url = new URL(`${BASE_URL}${endpoint}`);
   url.searchParams.set('api_key', activeKey);
   url.searchParams.set('language', 'en-US');
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
 
-  const res = await fetch(url.toString(), {
-    next: { revalidate: 3600 },
-  });
+  const fetchPromise = (async () => {
+    try {
+      const res = await fetch(url.toString(), {
+        next: { revalidate: 3600 },
+      });
 
-  if (!res.ok) {
-    throw new Error(`TMDB error ${res.status}: ${res.statusText}`);
-  }
-  return res.json();
+      if (!res.ok) {
+        throw new Error(`TMDB error ${res.status}: ${res.statusText}`);
+      }
+      const data = await res.json();
+      TMDB_CACHE.set(cacheKey, { data, expiry: Date.now() + CACHE_TTL_MS });
+      return data;
+    } finally {
+      IN_FLIGHT_REQUESTS.delete(cacheKey);
+    }
+  })();
+
+  IN_FLIGHT_REQUESTS.set(cacheKey, fetchPromise);
+  return fetchPromise;
 }
 
 /**
@@ -327,6 +363,16 @@ export async function getLiveStreamingRows(region: string = 'Pakistan'): Promise
       );
 
     return [
+      {
+        id: 'november-spotlights',
+        title: 'November 2026 Spotlights & Fresh Drops',
+        seeMoreLink: '/movies',
+        cardLayout: 'portrait',
+        items: featuredItems.slice(0, 10).map((item, idx) => ({
+          ...item,
+          badge: (idx === 0 ? 'TOP 10' : idx < 3 ? 'NEW THIS MONTH' : 'RECENTLY ADDED') as BadgeType,
+        })),
+      },
       {
         id: 'top-10',
         title: `Top 10 in ${region}`,
@@ -833,7 +879,7 @@ const DUPAHIYA_EPISODES: EpisodeItem[] = [
     title: 'Gurudakshina',
     duration: '40min',
     rating: '13+',
-    airDate: 'Oct 1, 2026',
+    airDate: 'Oct 8, 2026',
     hasCc: true,
     desc: 'Banwari is determined to get the mobile tower up- by hook or by crook. Meanwhile, Bhugol takes on an unexpected challenge in the village.',
     stillUrl:
@@ -844,7 +890,7 @@ const DUPAHIYA_EPISODES: EpisodeItem[] = [
     title: 'Hastakshar',
     duration: '39min',
     rating: '11+',
-    airDate: 'Oct 1, 2026',
+    airDate: 'Oct 15, 2026',
     hasCc: true,
     desc: "Mithlesh's investigation leads him to Pratham Kumar, closing in on the contract while Banwari rallies local support.",
     stillUrl:
@@ -855,7 +901,7 @@ const DUPAHIYA_EPISODES: EpisodeItem[] = [
     title: 'Khaki Wala Gunda',
     duration: '34min',
     rating: '11+',
-    airDate: 'Oct 1, 2026',
+    airDate: 'Oct 22, 2026',
     hasCc: true,
     desc: "Banwari's tower work sparks a village showdown as Pushpalata confronts the local administration and police.",
     stillUrl:
@@ -866,7 +912,7 @@ const DUPAHIYA_EPISODES: EpisodeItem[] = [
     title: 'Prem Tribhuj',
     duration: '36min',
     rating: '13+',
-    airDate: 'Oct 1, 2026',
+    airDate: 'Oct 29, 2026',
     hasCc: true,
     desc: 'Mithlesh gets his hands on a crucial clue. Desperate to get the villagers to cooperate, an unlikely alliance is formed.',
     stillUrl:
@@ -877,7 +923,7 @@ const DUPAHIYA_EPISODES: EpisodeItem[] = [
     title: 'Double Engine',
     duration: '34min',
     rating: '13+',
-    airDate: 'Oct 1, 2026',
+    airDate: 'Nov 1, 2026',
     hasCc: true,
     desc: 'Mithlesh recruits Bhugol, Roshni, and Amavas for a risky undercover operation to unveil the true intentions behind the scheme.',
     stillUrl:
@@ -888,7 +934,7 @@ const DUPAHIYA_EPISODES: EpisodeItem[] = [
     title: 'Bloody Beauty',
     duration: '39min',
     rating: '7+',
-    airDate: 'Oct 1, 2026',
+    airDate: 'Nov 5, 2026',
     hasCc: true,
     desc: 'Roshni comes face-to-face with Kuber-he humiliates her, but she refuses to give up her ambitions for Dhadakpur.',
     stillUrl:
@@ -899,15 +945,167 @@ const DUPAHIYA_EPISODES: EpisodeItem[] = [
     title: 'Pareeksha',
     duration: '44min',
     rating: '11+',
-    airDate: 'Oct 1, 2026',
+    airDate: 'Nov 7, 2026',
     hasCc: true,
-    desc: 'Roshni and Bhugol reach the exam center; Kuber refuses to enter as tensions reach boiling point in the dramatic conclusion.',
+    desc: 'Roshni and Bhugol reach the exam center; Kuber refuses to enter as tensions reach boiling point in the dramatic Season 2 conclusion.',
     stillUrl:
       'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=500&auto=format&fit=crop',
   },
 ];
 
 const DUPAHIYA_RECOMMENDATIONS: MediaItem[] = [
+  {
+    id: 'dune-prophecy',
+    tmdbId: 104863,
+    title: 'Dune: Prophecy',
+    badge: 'NEW THIS MONTH',
+    rating: '16+',
+    duration: 'Season 1',
+    year: 2026,
+    genre: ['Sci-Fi', 'Drama'],
+    synopsis:
+      'Set 10,000 years before the ascension of Paul Atreides, two Harkonnen sisters combat forces that threaten the future of humankind and establish the fabled sect known as the Bene Gesserit.',
+    backdropUrl:
+      'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=780&auto=format&fit=crop',
+    posterUrl:
+      'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=500&auto=format&fit=crop',
+    type: 'tv',
+    matchScore: 98,
+    voteAverage: 8.8,
+  },
+  {
+    id: 'gladiator-2',
+    tmdbId: 533535,
+    title: 'Gladiator II',
+    badge: 'NEW MOVIE',
+    rating: '18+',
+    duration: '2h 28m',
+    year: 2026,
+    genre: ['Action', 'Drama', 'Adventure'],
+    synopsis:
+      'Years after witnessing the death of Maximus at the hands of his uncle, Lucius must enter the Colosseum after his home is conquered by the tyrannical Emperors who now lead Rome with an iron fist.',
+    backdropUrl:
+      'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=780&auto=format&fit=crop',
+    posterUrl:
+      'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop',
+    type: 'movie',
+    matchScore: 97,
+    voteAverage: 8.5,
+  },
+  {
+    id: 'arcane-s2',
+    tmdbId: 94605,
+    title: 'Arcane: Season 2',
+    badge: 'NEW SEASON',
+    rating: '16+',
+    duration: 'Season 2',
+    year: 2026,
+    genre: ['Animation', 'Sci-Fi', 'Action'],
+    synopsis:
+      'The war between Piltover and Zaun escalates to astronomical heights as Jinx and Vi find themselves on opposite sides of destiny in the final chapter of the critically acclaimed phenomenon.',
+    backdropUrl:
+      'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=780&auto=format&fit=crop',
+    posterUrl:
+      'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=500&auto=format&fit=crop',
+    type: 'tv',
+    isAnime: true,
+    matchScore: 99,
+    voteAverage: 9.2,
+  },
+  {
+    id: 'red-one',
+    tmdbId: 845781,
+    title: 'Red One',
+    badge: 'NEW MOVIE',
+    rating: '13+',
+    duration: '2h 03m',
+    year: 2026,
+    genre: ['Action', 'Comedy', 'Fantasy'],
+    synopsis:
+      'When Santa Claus is kidnapped from the North Pole, the head of E.L.F. security must team up with the world’s most notorious bounty hunter in a globe-trotting mission to save the holiday.',
+    backdropUrl:
+      'https://images.unsplash.com/photo-1512389142860-9c449e58a543?w=780&auto=format&fit=crop',
+    posterUrl:
+      'https://images.unsplash.com/photo-1512389142860-9c449e58a543?w=500&auto=format&fit=crop',
+    type: 'movie',
+    matchScore: 92,
+    voteAverage: 7.8,
+  },
+  {
+    id: 'the-penguin',
+    tmdbId: 194764,
+    title: 'The Penguin',
+    badge: 'MOST LIKED',
+    rating: '18+',
+    duration: 'Season 1',
+    year: 2026,
+    genre: ['Crime', 'Drama'],
+    synopsis:
+      'Following the events of The Batman, Oswald Cobblepot navigates the criminal underworld of Gotham City to seize power amid the vacuum left by Carmine Falcone.',
+    backdropUrl:
+      'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=780&auto=format&fit=crop',
+    posterUrl:
+      'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=500&auto=format&fit=crop',
+    type: 'tv',
+    matchScore: 96,
+    voteAverage: 8.8,
+  },
+  {
+    id: 'panchayat',
+    tmdbId: 202,
+    title: 'Panchayat',
+    badge: 'TOP 10',
+    rating: '16+',
+    duration: 'Season 3',
+    year: 2026,
+    genre: ['Comedy', 'Drama'],
+    synopsis:
+      'An engineering graduate takes up a job as a secretary of a gram panchayat in a remote village, now navigating intense local elections.',
+    backdropUrl:
+      'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=780&auto=format&fit=crop',
+    posterUrl:
+      'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&auto=format&fit=crop',
+    type: 'tv',
+    matchScore: 98,
+    voteAverage: 8.9,
+  },
+  {
+    id: 'aspirants',
+    tmdbId: 203,
+    title: 'Aspirants',
+    rating: '16+',
+    duration: 'Season 2',
+    year: 2026,
+    genre: ['Drama'],
+    synopsis:
+      'The journey of three UPSC aspirants navigating friendship, ambition, and heartbreak in Old Rajinder Nagar.',
+    backdropUrl:
+      'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=780&auto=format&fit=crop',
+    posterUrl:
+      'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=500&auto=format&fit=crop',
+    type: 'tv',
+    matchScore: 96,
+    voteAverage: 8.6,
+  },
+  {
+    id: 'mirzapur',
+    tmdbId: 206,
+    title: 'Mirzapur',
+    badge: 'TOP 10',
+    rating: '18+',
+    duration: 'Season 3',
+    year: 2026,
+    genre: ['Crime', 'Action'],
+    synopsis:
+      'A shocking incident at a wedding procession ignites a brutal gang war for the throne of Mirzapur.',
+    backdropUrl:
+      'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=780&auto=format&fit=crop',
+    posterUrl:
+      'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=500&auto=format&fit=crop',
+    type: 'tv',
+    matchScore: 97,
+    voteAverage: 8.7,
+  },
   {
     id: 'raakh',
     tmdbId: 201,
@@ -923,97 +1121,22 @@ const DUPAHIYA_RECOMMENDATIONS: MediaItem[] = [
       'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop',
     type: 'movie',
     matchScore: 94,
-  },
-  {
-    id: 'panchayat',
-    tmdbId: 202,
-    title: 'Panchayat',
-    badge: 'TOP 10',
-    rating: '16+',
-    duration: 'Season 3',
-    year: 2024,
-    genre: ['Comedy', 'Drama'],
-    synopsis:
-      'An engineering graduate takes up a job as a secretary of a gram panchayat in a remote village.',
-    backdropUrl:
-      'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=780&auto=format&fit=crop',
-    posterUrl:
-      'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&auto=format&fit=crop',
-    type: 'tv',
-    matchScore: 98,
-  },
-  {
-    id: 'aspirants',
-    tmdbId: 203,
-    title: 'Aspirants',
-    rating: '16+',
-    duration: 'Season 2',
-    year: 2024,
-    genre: ['Drama'],
-    synopsis:
-      'The journey of three UPSC aspirants navigating friendship, ambition, and heartbreak in Old Rajinder Nagar.',
-    backdropUrl:
-      'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=780&auto=format&fit=crop',
-    posterUrl:
-      'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=500&auto=format&fit=crop',
-    type: 'tv',
-    matchScore: 96,
-  },
-  {
-    id: 'guilty-minds',
-    tmdbId: 204,
-    title: 'Guilty Minds',
-    rating: '16+',
-    duration: 'Season 1',
-    year: 2024,
-    genre: ['Legal Drama', 'Crime'],
-    synopsis:
-      'Two college friends face off against each other in high-stakes courtroom battles across India.',
-    backdropUrl:
-      'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=780&auto=format&fit=crop',
-    posterUrl:
-      'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=500&auto=format&fit=crop',
-    type: 'tv',
-    matchScore: 92,
-  },
-  {
-    id: 'agni',
-    tmdbId: 205,
-    title: 'Agni',
-    rating: '16+',
-    duration: '2h 05m',
-    year: 2024,
-    genre: ['Action', 'Thriller'],
-    synopsis:
-      'Firefighters fight an inferno that threatens an entire metropolis while battling personal demons.',
-    backdropUrl:
-      'https://images.unsplash.com/photo-1496247749665-49cf5b104999?w=780&auto=format&fit=crop',
-    posterUrl:
-      'https://images.unsplash.com/photo-1496247749665-49cf5b104999?w=500&auto=format&fit=crop',
-    type: 'movie',
-    matchScore: 91,
-  },
-  {
-    id: 'mirzapur',
-    tmdbId: 206,
-    title: 'Mirzapur',
-    rating: '18+',
-    duration: 'Season 3',
-    year: 2024,
-    genre: ['Crime', 'Action'],
-    synopsis:
-      'A shocking incident at a wedding procession ignites a brutal gang war for the throne of Mirzapur.',
-    backdropUrl:
-      'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=780&auto=format&fit=crop',
-    posterUrl:
-      'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=500&auto=format&fit=crop',
-    type: 'tv',
-    matchScore: 97,
+    voteAverage: 8.1,
   },
 ];
 
 export function getFallbackStreamingRows(region: string = 'Pakistan'): CategoryRow[] {
   return [
+    {
+      id: 'november-spotlights',
+      title: 'November 2026 Spotlights & Fresh Drops',
+      seeMoreLink: '/movies',
+      cardLayout: 'portrait',
+      items: DUPAHIYA_RECOMMENDATIONS.slice(0, 5).map((item) => ({
+        ...item,
+        badge: 'NEW THIS MONTH' as BadgeType,
+      })),
+    },
     {
       id: 'top-10',
       title: `Top 10 in ${region}`,
@@ -1023,7 +1146,7 @@ export function getFallbackStreamingRows(region: string = 'Pakistan'): CategoryR
       items: DUPAHIYA_RECOMMENDATIONS.map((item, idx) => ({
         ...item,
         rank: idx + 1,
-        badge: (idx === 0 ? 'TOP 10' : idx < 3 ? 'NEW SEASON' : undefined) as BadgeType | undefined,
+        badge: (idx === 0 ? 'TOP 10' : idx < 3 ? 'NEW THIS MONTH' : undefined) as BadgeType | undefined,
       })),
     },
     {

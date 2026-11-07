@@ -23,9 +23,21 @@
 
 <br />
 
-[Explore Features](#-features) • [Quick Start](#-getting-started) • [Tech Stack](#-tech-stack) • [Design System](#-design-system) • [Project Structure](#-project-structure)
+[Explore Features](#-features) • [November Update](#-november-2026-monthly-update-v110) • [Quick Start](#-getting-started) • [Tech Stack](#-tech-stack) • [Design System](#-design-system) • [Project Structure](#-project-structure)
 
 </div>
+
+---
+
+## 🌟 November 2026 Monthly Update (v1.1.0)
+
+Tea+ has received its comprehensive monthly release with major streaming reliability, discovery, and catalogue enhancements:
+
+- **⚡ Decentralized Stream Packet Verifier**: Built-in automated satellite packet probing that actively tests video buffers and network throughput in real-time, backed by an 8-cell segmented HUD buffer gauge and automatic failover mirror rerouting.
+- **🌸 Dedicated Anime Portal (`/anime`)**: Brand-new streaming channel featuring seasonal trending anime, adrenaline Shonen action, supernatural Isekai, and acclaimed theatrical anime releases.
+- **🍂 November 2026 Catalog Refresh**: Updated curated blockbuster lineup including *Dune: Prophecy*, *Gladiator II*, *Arcane: Season 2*, *Red One*, and *The Penguin*, alongside refreshed episodic broadcast schedules.
+- **🎬 Home Cinematic Hero Spotlight**: Full-bleed Ken-Burns hero carousel integrated directly onto the Home discovery page with auto-play progression and synchronized watchlist controls.
+- **🏷️ Modern Navigation & Badge System**: Added `NEW` portal tags in the navigation bar and distinct neon-cyan `NEW THIS MONTH` badge highlights across all media shelves.
 
 ---
 
@@ -170,6 +182,7 @@ tea-plus/
 │   │   ├── api/                # API Route Handlers
 │   │   │   ├── media/          # Media resolution & search endpoints
 │   │   │   └── providers/      # Provider scraper execute, manifest & proxy
+│   │   ├── anime/              # Dedicated Anime streaming portal
 │   │   ├── detail/[id]/        # Full-page media detail view with seasons & cast
 │   │   ├── genres/[id]/        # Genre catalog & category landing pages
 │   │   ├── movies/             # Movies discovery page (Hero Carousel)
@@ -179,7 +192,7 @@ tea-plus/
 │   │   ├── watch/[id]/         # HLS cinema player page with episode selector
 │   │   ├── globals.css         # Master design system & CSS variables
 │   │   ├── layout.tsx          # Root layout, metadata & font configuration
-│   │   └── page.tsx            # Home landing page with curated rows
+│   │   └── page.tsx            # Home landing page with curated rows & Hero Carousel
 │   ├── components/             # Reusable UI component library
 │   │   ├── FilterBar.tsx       # Genre & category filter pills
 │   │   ├── Footer.tsx          # Brand footer with links & copyright
@@ -200,6 +213,8 @@ tea-plus/
 │   │   ├── ProviderContext.tsx # Scraper extensions state & stream resolution
 │   │   └── WatchlistContext.tsx# Watchlist & progress state with LocalStorage
 │   ├── services/
+│   │   ├── providerRunner.ts   # Decentralized scraper provider executor
+│   │   ├── streamVerifier.ts   # Active stream telemetry & packet probe verifier
 │   │   └── tmdb.ts             # TMDB API client with offline fallback catalog
 │   └── types/
 │       ├── media.ts            # TypeScript definitions for media, cast & episodes

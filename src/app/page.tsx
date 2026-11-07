@@ -8,6 +8,7 @@ import { Navbar } from '@/components/Navbar';
 import { MediaRow } from '@/components/MediaRow';
 import { Footer } from '@/components/Footer';
 import { Toast } from '@/components/Toast';
+import { HeroCarousel } from '@/components/HeroCarousel';
 
 import { useWatchlist } from '@/context/WatchlistContext';
 
@@ -105,6 +106,21 @@ export default function TeaPlusHomePage() {
     return baseRows;
   }, [searchQuery, searchResults, rows, expandedRows, continueWatchingItems]);
 
+  const carouselItems = useMemo(() => {
+    if (!rows.length) return [];
+    const pool = rows.flatMap((r) => r.items).filter((i) => !!i.backdropUrl);
+    const seen = new Set<string | number>();
+    const unique: MediaItem[] = [];
+    for (const item of pool) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        unique.push(item);
+      }
+      if (unique.length >= 6) break;
+    }
+    return unique;
+  }, [rows]);
+
   return (
     <div className="toggle-box-app">
       {/* Prime Video Styled Top Navigation Bar */}
@@ -114,6 +130,13 @@ export default function TeaPlusHomePage() {
         watchlistCount={watchlist.length}
       />
 
+      {/* Featured Spotlight Animated Hero Carousel */}
+      {!searchQuery && !isLoading && carouselItems.length > 0 && (
+        <HeroCarousel
+          items={carouselItems}
+          badgePrefix="Featured Spotlight"
+        />
+      )}
 
       {/* Main Content: Streaming Category Rows */}
       <main className="main-content home-main-content">

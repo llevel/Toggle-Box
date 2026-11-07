@@ -5,7 +5,8 @@ export type BadgeType =
   | 'RECENTLY ADDED'
   | 'TOP 10'
   | 'MOST LIKED'
-  | 'NEW EPISODE';
+  | 'NEW EPISODE'
+  | 'NEW THIS MONTH';
 
 export interface MediaItem {
   id: string;

@@ -21,7 +21,7 @@ interface MediaCardProps {
   watchProgress?: number;
 }
 
-export const MediaCard: React.FC<MediaCardProps> = ({
+const MediaCardInner: React.FC<MediaCardProps> = ({
   item,
   rank,
   cardLayout = 'landscape',
@@ -87,6 +87,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               alt={item.title}
               className="card-img"
               loading="lazy"
+              decoding="async"
               width={640}
               height={360}
               onError={() => setImgError(true)}
@@ -206,3 +207,5 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     </div>
   );
 };
+
+export const MediaCard = React.memo(MediaCardInner);

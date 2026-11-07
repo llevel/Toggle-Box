@@ -180,6 +180,20 @@ a {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
+.navbar-new-tag {
+  display: inline-block;
+  margin-left: 0.35rem;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #00a8e1, #0077b6);
+  color: #ffffff;
+  vertical-align: middle;
+  box-shadow: 0 0 8px rgba(0, 168, 225, 0.4);
+}
+
 .nav-categories-wrapper {
   position: relative;
   display: flex;
@@ -2958,6 +2972,8 @@ a {
   gap: 0.55rem;
   padding: 0 2.5rem;
   margin-bottom: 0.6rem;
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 280px;
 }
 
 .row-header {
@@ -3163,6 +3179,8 @@ a {
   padding: 0.85rem 0.6rem 1.25rem;
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
+  transform: translateZ(0);
+  will-change: scroll-position;
 }
 
 /* ==========================================================================
@@ -3289,6 +3307,13 @@ a {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
   text-transform: uppercase;
   pointer-events: none;
+}
+
+.card-top-badge[data-badge='NEW THIS MONTH'] {
+  background: linear-gradient(135deg, #00a8e1, #0077b6);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 10px rgba(0, 168, 225, 0.5);
 }
 
 /* Yellow prime gold bag at bottom left */
@@ -9749,6 +9774,130 @@ a {
 
 .gta-radar-name {
   text-transform: uppercase;
+}
+
+/* GTA 5 Data Packets Telemetry */
+.gta-packet-telemetry {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.gta-packet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.gta-packet-label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #cbd5e1;
+}
+
+.gta-packet-indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.gta-packet-indicator.testing {
+  background: #f59e0b;
+  box-shadow: 0 0 8px #f59e0b;
+  animation: gtaPulse 0.7s infinite alternate;
+}
+
+.gta-packet-indicator.receiving {
+  background: #38bdf8;
+  box-shadow: 0 0 10px #38bdf8;
+  animation: gtaPulse 0.5s infinite alternate;
+}
+
+.gta-packet-indicator.verified {
+  background: #22c55e;
+  box-shadow: 0 0 12px #22c55e;
+}
+
+.gta-packet-indicator.retrying {
+  background: #ef4444;
+  box-shadow: 0 0 10px #ef4444;
+  animation: gtaPulse 0.4s infinite alternate;
+}
+
+.gta-packet-tag-live {
+  color: #38bdf8;
+  font-weight: 900;
+}
+
+.gta-packet-tag-ok {
+  color: #22c55e;
+  font-weight: 900;
+}
+
+.gta-packet-tag-fail {
+  color: #ef4444;
+  font-weight: 900;
+}
+
+.gta-packet-rate {
+  font-size: 0.72rem;
+  font-family: monospace, sans-serif;
+  color: #94a3b8;
+}
+
+.gta-rate-active {
+  color: #38bdf8;
+  text-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+}
+
+.gta-rate-ok {
+  color: #22c55e;
+  text-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+}
+
+/* 8-Cell GTA HUD Segmented Packet Gauge */
+.gta-packet-cells {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.gta-packet-cell {
+  flex: 1;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 1px;
+  transition: all 0.25s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.gta-packet-cell.active {
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+}
+
+.gta-packet-cell.verified {
+  background: #22c55e;
+  box-shadow: 0 0 10px rgba(34, 197, 94, 0.8);
+}
+
+.gta-packet-cell.failed {
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+  animation: gtaPulse 0.4s infinite alternate;
 }
 
 /* Right Poster Frame (GTA Character Artwork Card) */
